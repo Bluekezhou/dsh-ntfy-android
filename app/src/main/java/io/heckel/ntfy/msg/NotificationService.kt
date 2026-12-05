@@ -145,15 +145,16 @@ class NotificationService(val context: Context) {
     }
 
     /**
-     * DSH fork: a max-priority (insistent) notification is an alarm. Show it over the lock screen
-     * like one, and let the system treat it as an alarm category.
+     * DSH fork: a max-priority (insistent) notification is an alarm, so the system treats it as one.
+     * No full-screen intent on purpose: with the screen off it would open DetailActivity, whose
+     * onCreate stops the insistent player, and the alarm went silent. The lock screen still shows
+     * the notification; USE_FULL_SCREEN_INTENT stays declared for a dedicated alarm screen later.
      */
     private fun maybeSetFullScreenIntent(builder: NotificationCompat.Builder, contentIntent: PendingIntent?, insistent: Boolean) {
-        if (!insistent || contentIntent == null) {
+        if (!insistent) {
             return
         }
         builder.setCategory(NotificationCompat.CATEGORY_ALARM)
-        builder.setFullScreenIntent(contentIntent, false)
     }
 
     private fun maybeSetSound(builder: NotificationCompat.Builder, insistent: Boolean, update: Boolean) {
