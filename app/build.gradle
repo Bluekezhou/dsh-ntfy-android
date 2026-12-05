@@ -13,12 +13,14 @@ android {
     compileSdkVersion 36
 
     defaultConfig {
-        applicationId "io.heckel.ntfy"
+        applicationId "dev.dsh.alarm" // DSH fork: installs beside the official ntfy app
         minSdkVersion 26
         targetSdkVersion 36
 
         versionCode 63
         versionName "1.25.2"
+        // DSH fork: -Pdsh.defaultSubscriptionUrl=https://ntfy.sh/<topic> pre-subscribes on first launch.
+        buildConfigField 'String', 'DEFAULT_SUBSCRIPTION_URL', '"' + (project.findProperty('dsh.defaultSubscriptionUrl') ?: '') + '"'
 
         testInstrumentationRunner "androidx.test.runner.AndroidJUnitRunner"
 

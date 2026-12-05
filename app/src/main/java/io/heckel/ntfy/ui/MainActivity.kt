@@ -64,6 +64,7 @@ import io.heckel.ntfy.util.Log
 import io.heckel.ntfy.util.SUBSCRIPTION_ICONS
 import io.heckel.ntfy.util.dangerButton
 import io.heckel.ntfy.util.displayName
+import io.heckel.ntfy.util.extractBaseUrl
 import io.heckel.ntfy.util.formatDateShort
 import io.heckel.ntfy.util.isDarkThemeOn
 import io.heckel.ntfy.util.isIgnoringBatteryOptimizations
@@ -148,6 +149,7 @@ class MainActivity : AppCompatActivity(), AddFragment.SubscribeListener, Notific
         workManager = WorkManager.getInstance(this)
         dispatcher = NotificationDispatcher(this, repository)
         appBaseUrl = getString(R.string.app_base_url)
+        maybeAddDefaultSubscription()
 
         // Action bar
         val toolbarLayout = findViewById<AppBarLayout>(R.id.app_bar_drawer)
@@ -394,6 +396,48 @@ class MainActivity : AppCompatActivity(), AddFragment.SubscribeListener, Notific
 
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU && ContextCompat.checkSelfPermission(this, Manifest.permission.POST_NOTIFICATIONS) == PackageManager.PERMISSION_DENIED) {
             ActivityCompat.requestPermissions(this, arrayOf(Manifest.permission.POST_NOTIFICATIONS), 0)
+        }
+    }
+
+    /**
+     * DSH fork: a subscription URL passed at build time
+     * (-Pdsh.defaultSubscriptionUrl=https://ntfy.sh/<topic>) is subscribed once, on first launch.
+     * It rings insistent by default; the topic itself never enters the repository at build time.
+     */
+    private fun maybeAddDefaultSubscription() {
+        val url = BuildConfig.DEFAULT_SUBSCRIPTION_URL.trim()
+        if (url == "") {
+            return
+        }
+        lifecycleScope.launch(Dispatchers.IO) {
+            val parts = maybeSplitTopicUrl(url) ?: return@launch
+            val baseUrl = extractBaseUrl(parts.first)
+            val topic = parts.second
+            if (topic.isBlank() || baseUrl == "" || repository.getSubscription(baseUrl, topic) != null) {
+                return@launch
+            }
+            repository.addSubscription(
+                Subscription(
+                    id = randomSubscriptionId(),
+                    baseUrl = baseUrl,
+                    topic = topic,
+                    instant = true,
+                    dedicatedChannels = false,
+                    mutedUntil = 0,
+                    minPriority = Repository.MIN_PRIORITY_USE_GLOBAL,
+                    autoDelete = Repository.AUTO_DELETE_USE_GLOBAL,
+                    insistent = Repository.INSISTENT_MAX_PRIORITY_ENABLED,
+                    lastNotificationId = null,
+                    icon = null,
+                    upAppId = null,
+                    upConnectorToken = null,
+                    displayName = "DSH",
+                    totalCount = 0,
+                    newCount = 0,
+                    lastActive = 0
+                )
+            )
+            SubscriberServiceManager.refresh(this@MainActivity)
         }
     }
 

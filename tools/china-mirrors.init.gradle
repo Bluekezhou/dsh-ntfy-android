@@ -1,0 +1,32 @@
+// China mirrors for the Android build: pass with `./gradlew --init-script tools/china-mirrors.init.gradle`.
+// Measured from this host: dl.google.com/dl/android/maven2 0.03 MB/s, maven.aliyun.com ~0.7-1.3 MB/s
+// (but 502 on fresh plugin markers), mirrors.huaweicloud.com ~1.3 MB/s with every marker present.
+// Every google/central/plugin-portal repository is rewritten to Huawei first; Tencent is appended as a fallback.
+def primary = uri('https://mirrors.huaweicloud.com/repository/maven')
+// Aliyun is left out on purpose: it answers 502 for artifacts it has not cached yet, and Gradle treats a 5xx as fatal.
+def fallbacks = [
+    uri('https://mirrors.cloud.tencent.com/nexus/repository/maven-public'),
+]
+def isMirrorable = { repo ->
+    repo instanceof MavenArtifactRepository && (
+        repo.url.toString().startsWith('https://dl.google.com/dl/android/maven2') ||
+        repo.url.toString().startsWith('https://maven.google.com') ||
+        repo.url.toString().startsWith('https://repo1.maven.org/maven2') ||
+        repo.url.toString().startsWith('https://repo.maven.apache.org/maven2') ||
+        repo.url.toString().startsWith('https://plugins.gradle.org/m2'))
+}
+def rewrite = { handler -> handler.all { repo -> if (isMirrorable(repo)) repo.url = primary } }
+// Fallbacks go last so the first hit still comes from the fastest mirror.
+def addFallbacks = { handler -> fallbacks.each { u -> handler.maven { url u } } }
+settingsEvaluated { settings ->
+    rewrite(settings.pluginManagement.repositories)
+    addFallbacks(settings.pluginManagement.repositories)
+    rewrite(settings.dependencyResolutionManagement.repositories)
+    addFallbacks(settings.dependencyResolutionManagement.repositories)
+}
+allprojects {
+    rewrite(buildscript.repositories)
+    addFallbacks(buildscript.repositories)
+    // Project repositories run under FAIL_ON_PROJECT_REPOS: URLs only, nothing may be added.
+    rewrite(repositories)
+}

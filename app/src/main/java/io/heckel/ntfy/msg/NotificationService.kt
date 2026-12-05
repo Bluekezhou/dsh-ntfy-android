@@ -96,8 +96,9 @@ class NotificationService(val context: Context) {
             .setOnlyAlertOnce(true) // Do not vibrate or play sound if already showing (updates!)
             .setAutoCancel(true) // Cancel when notification is clicked
         setStyleAndText(builder, subscription, notification) // Preview picture or big text style
-        setClickAction(builder, subscription, notification)
-        maybeSetDeleteIntent(builder, insistent)
+        val contentIntent = setClickAction(builder, subscription, notification)
+        maybeSetFullScreenIntent(builder, contentIntent, insistent)
+        maybeSetDeleteIntent(builder, notification, insistent)
         maybeSetSound(builder, insistent, update)
         maybeSetProgress(builder, notification)
         maybeAddOpenAction(builder, notification)
@@ -113,13 +114,31 @@ class NotificationService(val context: Context) {
         notificationManager.notify(notification.notificationId, builder.build())
     }
 
-    private fun maybeSetDeleteIntent(builder: NotificationCompat.Builder, insistent: Boolean) {
+    private fun maybeSetDeleteIntent(builder: NotificationCompat.Builder, notification: Notification, insistent: Boolean) {
         if (!insistent) {
             return
         }
         val intent = Intent(context, DeleteBroadcastReceiver::class.java)
+        // DSH fork: a clearing GET action (DSH's "知道了") is an acknowledgement. Dismissing the
+        // alarm performs it, so the host stops repeating without a separate button tap.
+        notification.actions?.firstOrNull { it.action == ACTION_HTTP && it.clear == true && it.method?.uppercase() == "GET" }?.let { action ->
+            intent.putExtra(BROADCAST_EXTRA_NOTIFICATION_ID, notification.id)
+            intent.putExtra(BROADCAST_EXTRA_ACTION_ID, action.id)
+        }
         val pendingIntent = PendingIntent.getBroadcast(context, Random().nextInt(), intent, PendingIntent.FLAG_IMMUTABLE)
         builder.setDeleteIntent(pendingIntent)
+    }
+
+    /**
+     * DSH fork: a max-priority (insistent) notification is an alarm. Show it over the lock screen
+     * like one, and let the system treat it as an alarm category.
+     */
+    private fun maybeSetFullScreenIntent(builder: NotificationCompat.Builder, contentIntent: PendingIntent?, insistent: Boolean) {
+        if (!insistent || contentIntent == null) {
+            return
+        }
+        builder.setCategory(NotificationCompat.CATEGORY_ALARM)
+        builder.setFullScreenIntent(contentIntent, false)
     }
 
     private fun maybeSetSound(builder: NotificationCompat.Builder, insistent: Boolean, update: Boolean) {
@@ -183,18 +202,19 @@ class NotificationService(val context: Context) {
         return context.getString(R.string.notification_popup_file, message, attachmentInfos)
     }
 
-    private fun setClickAction(builder: NotificationCompat.Builder, subscription: Subscription, notification: Notification) {
-        if (notification.click == "") {
-            builder.setContentIntent(detailActivityIntent(subscription))
+    private fun setClickAction(builder: NotificationCompat.Builder, subscription: Subscription, notification: Notification): PendingIntent? {
+        val contentIntent = if (notification.click == "") {
+            detailActivityIntent(subscription)
         } else {
             try {
                 val uri = notification.click.toUri()
-                val viewIntent = PendingIntent.getActivity(context, Random().nextInt(), Intent(Intent.ACTION_VIEW, uri), PendingIntent.FLAG_IMMUTABLE)
-                builder.setContentIntent(viewIntent)
+                PendingIntent.getActivity(context, Random().nextInt(), Intent(Intent.ACTION_VIEW, uri), PendingIntent.FLAG_IMMUTABLE)
             } catch (_: Exception) {
-                builder.setContentIntent(detailActivityIntent(subscription))
+                detailActivityIntent(subscription)
             }
         }
+        builder.setContentIntent(contentIntent)
+        return contentIntent
     }
 
     private fun maybeSetProgress(builder: NotificationCompat.Builder, notification: Notification) {
@@ -352,6 +372,12 @@ class NotificationService(val context: Context) {
             Log.d(TAG, "Media player: Stopping insistent ring")
             val mediaPlayer = Repository.getInstance(context).mediaPlayer
             mediaPlayer.stop()
+            // DSH fork: dismissing the alarm acknowledges it on the host (stops repeats there too).
+            val notificationId = intent.getStringExtra(BROADCAST_EXTRA_NOTIFICATION_ID)
+            val actionId = intent.getStringExtra(BROADCAST_EXTRA_ACTION_ID)
+            if (notificationId != null && actionId != null) {
+                UserActionManager.enqueue(context, notificationId, actionId)
+            }
         }
     }
 

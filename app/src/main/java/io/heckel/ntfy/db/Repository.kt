@@ -385,7 +385,7 @@ class Repository(private val sharedPrefs: SharedPreferences, database: Database)
     }
 
     fun getInsistentMaxPriorityEnabled(): Boolean {
-        return sharedPrefs.getBoolean(SHARED_PREFS_INSISTENT_MAX_PRIORITY_ENABLED, false) // Disabled by default
+        return sharedPrefs.getBoolean(SHARED_PREFS_INSISTENT_MAX_PRIORITY_ENABLED, true) // DSH fork: max priority rings like an alarm until dismissed
     }
 
     fun setInsistentMaxPriorityEnabled(enabled: Boolean) {
