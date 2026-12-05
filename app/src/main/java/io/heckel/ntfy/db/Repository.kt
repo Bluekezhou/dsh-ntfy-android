@@ -139,6 +139,11 @@ class Repository(private val sharedPrefs: SharedPreferences, database: Database)
         if (maybeExistingNotification != null || notification.event != ApiService.EVENT_MESSAGE) {
             return false
         }
+        // DSH fork: drop duplicate deliveries (same subscription, same second, same text) instead of ringing twice.
+        if (notificationDao.getDuplicate(notification.subscriptionId, notification.timestamp, notification.title, notification.message) != null) {
+            Log.d(TAG, "Duplicate delivery of '${notification.title}' at ${notification.timestamp}; ignoring")
+            return false
+        }
         // Mark old notifications with the same sequence ID as deleted (this is an update to an existing sequence)
         if (notification.sequenceId.isNotEmpty()) {
             notificationDao.markAsDeletedBySequenceId(notification.subscriptionId, notification.sequenceId)
@@ -382,6 +387,16 @@ class Repository(private val sharedPrefs: SharedPreferences, database: Database)
         sharedPrefs.edit {
             putBoolean(SHARED_PREFS_UNIFIEDPUSH_ENABLED, enabled)
         }
+    }
+
+    // DSH fork: which audio stream the looping alarm uses. "notification" obeys silent/vibrate mode and the
+    // notification volume; "alarm" rings regardless of the ringer mode and follows the alarm volume.
+    fun getInsistentAudioStream(): String {
+        return sharedPrefs.getString(SHARED_PREFS_INSISTENT_AUDIO_STREAM, INSISTENT_STREAM_NOTIFICATION) ?: INSISTENT_STREAM_NOTIFICATION
+    }
+
+    fun setInsistentAudioStream(stream: String) {
+        sharedPrefs.edit().putString(SHARED_PREFS_INSISTENT_AUDIO_STREAM, stream).apply()
     }
 
     fun getInsistentMaxPriorityEnabled(): Boolean {
@@ -656,6 +671,7 @@ class Repository(private val sharedPrefs: SharedPreferences, database: Database)
         const val SHARED_PREFS_BROADCAST_ENABLED = "BroadcastEnabled"
         const val SHARED_PREFS_UNIFIEDPUSH_ENABLED = "UnifiedPushEnabled"
         const val SHARED_PREFS_INSISTENT_MAX_PRIORITY_ENABLED = "InsistentMaxPriority"
+        const val SHARED_PREFS_INSISTENT_AUDIO_STREAM = "InsistentAudioStream" // DSH fork
         const val SHARED_PREFS_RECORD_LOGS_ENABLED = "RecordLogs"
         const val SHARED_PREFS_MESSAGE_BAR_ENABLED = "MessageBarEnabled"
         const val SHARED_PREFS_BATTERY_OPTIMIZATIONS_REMIND_TIME = "BatteryOptimizationsRemindTime" // Timestamp as millis
@@ -695,6 +711,8 @@ class Repository(private val sharedPrefs: SharedPreferences, database: Database)
 
         const val INSISTENT_MAX_PRIORITY_USE_GLOBAL = -1 // Values must match values.xml
         const val INSISTENT_MAX_PRIORITY_ENABLED = 1 // 0 = Disabled (but not needed in code)
+        const val INSISTENT_STREAM_NOTIFICATION = "notification" // DSH fork: default
+        const val INSISTENT_STREAM_ALARM = "alarm"
 
         const val CONNECTION_ALERT_NEVER = 0L
         const val CONNECTION_ALERT_FIVE_MINUTES_SECONDS = 5 * 60L

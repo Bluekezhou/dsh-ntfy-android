@@ -380,6 +380,9 @@
     <string name="settings_notifications_insistent_max_priority_title">Keep alerting for highest priority</string>
     <string name="settings_notifications_insistent_max_priority_summary_enabled">Max priority notifications continuously alert until dismissed</string>
     <string name="settings_notifications_insistent_max_priority_summary_disabled">Max priority notifications only alert once</string>
+    <string name="settings_notifications_insistent_stream_title">Alarm audio stream</string>
+    <string name="settings_notifications_insistent_stream_entry_notification">Notification stream: silent and vibrate mode mute it</string>
+    <string name="settings_notifications_insistent_stream_entry_alarm">Alarm stream: rings even in silent mode</string>
     <string name="settings_general_header">General</string>
     <string name="settings_appearance_header">Appearance</string>
     <string name="settings_general_default_base_url_title">Default server</string>

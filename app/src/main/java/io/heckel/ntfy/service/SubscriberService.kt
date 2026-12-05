@@ -462,7 +462,14 @@ class SubscriberService : Service() {
     private fun createNotificationChannel(): NotificationManager {
         val notificationManager = getSystemService(NOTIFICATION_SERVICE) as NotificationManager
         val channelName = getString(R.string.channel_subscriber_service_name) // Show's up in UI
-        val channel = NotificationChannel(NOTIFICATION_CHANNEL_ID, channelName, NotificationManager.IMPORTANCE_LOW).let {
+        // DSH fork: the "listening for notifications" notice keeps the foreground service visible to the system
+        // (HyperOS kills apps that go dark once the screen is off), but it leaves the status bar: IMPORTANCE_MIN
+        // shows it only at the bottom of the shade. Connection problems still surface through the separate
+        // connection-alert channel. A fresh channel id makes this apply on upgrade, since Android never changes
+        // an existing channel's importance.
+        notificationManager.deleteNotificationChannel(LEGACY_NOTIFICATION_CHANNEL_ID)
+        notificationManager.deleteNotificationChannel(SILENT_NOTIFICATION_CHANNEL_ID)
+        val channel = NotificationChannel(NOTIFICATION_CHANNEL_ID, channelName, NotificationManager.IMPORTANCE_MIN).let {
             it.setShowBadge(false) // Don't show long-press badge
             it
         }
@@ -562,7 +569,9 @@ class SubscriberService : Service() {
         private const val ONE_HOUR_MILLIS = ONE_HOUR_SECONDS * 1000L
 
         private const val WAKE_LOCK_TAG = "SubscriberService:lock"
-        private const val NOTIFICATION_CHANNEL_ID = "ntfy-subscriber"
+        private const val NOTIFICATION_CHANNEL_ID = "ntfy-subscriber-min"
+        private const val SILENT_NOTIFICATION_CHANNEL_ID = "ntfy-subscriber-silent" // hidden build: lost the connection on HyperOS once the screen was off
+        private const val LEGACY_NOTIFICATION_CHANNEL_ID = "ntfy-subscriber" // upstream's visible channel, removed on upgrade
         private const val NOTIFICATION_CONNECTION_ALERT_CHANNEL_ID = "ntfy-connection-alert"
         private const val NOTIFICATION_GROUP_ID = "io.heckel.ntfy.NOTIFICATION_GROUP_SERVICE"
         private const val NOTIFICATION_SERVICE_ID = 2586

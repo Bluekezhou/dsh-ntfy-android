@@ -453,7 +453,9 @@ class MainActivity : AppCompatActivity(), AddFragment.SubscribeListener, Notific
         val hasInstantSubscriptions = subscriptions.count { it.instant } > 0
         val batteryRemindTimeReached = repository.getBatteryOptimizationsRemindTime() < System.currentTimeMillis()
         val ignoringOptimizations = isIgnoringBatteryOptimizations(this@MainActivity)
-        val showBanner = batteryRemindTimeReached && !ignoringOptimizations
+        // DSH fork: the banner is the only way to reach the system's "ignore battery optimizations" dialog,
+        // and without that exemption Doze suspends the connection within minutes of screen-off. Show it until granted.
+        val showBanner = !ignoringOptimizations
         val batteryBanner = findViewById<View>(R.id.main_banner_battery)
         batteryBanner.visibility = if (showBanner) View.VISIBLE else View.GONE
         Log.d(TAG, "Battery: ignoring optimizations = $ignoringOptimizations (we want this to be true); instant subscriptions = $hasInstantSubscriptions; remind time reached = $batteryRemindTimeReached; banner = $showBanner")

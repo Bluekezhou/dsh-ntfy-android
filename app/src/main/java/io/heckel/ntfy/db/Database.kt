@@ -633,6 +633,10 @@ interface NotificationDao {
     @Query("UPDATE notification SET deleted = 1 WHERE subscriptionId = :subscriptionId AND sequenceId = :sequenceId")
     fun markAsDeletedBySequenceId(subscriptionId: Long, sequenceId: String)
 
+    // DSH fork: the server can deliver a scheduled message twice under two ids; same second + same text is one alarm.
+    @Query("SELECT * FROM notification WHERE subscriptionId = :subscriptionId AND timestamp = :timestamp AND title = :title AND message = :message AND deleted != 1 LIMIT 1")
+    fun getDuplicate(subscriptionId: Long, timestamp: Long, title: String, message: String): Notification?
+
     @Query("UPDATE notification SET deleted = 1 WHERE subscriptionId = :subscriptionId")
     fun markAllAsDeleted(subscriptionId: Long)
 

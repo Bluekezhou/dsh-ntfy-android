@@ -88,8 +88,39 @@ class NotificationService(val context: Context) {
         val title = formatTitle(appBaseUrl, subscription, notification)
         val groupId = if (subscription.dedicatedChannels) subscriptionGroupId(subscription) else DEFAULT_GROUP
         val channelId = toChannelId(groupId, notification.priority)
-        val insistent = notification.priority == PRIORITY_MAX &&
+        // DSH fork: a message that arrives minutes late is history, not an alarm. It still shows, but rings once at most.
+        val ageMs = System.currentTimeMillis() - notification.timestamp * 1000
+        val fresh = ageMs < LATE_ALARM_MAX_AGE_MS
+        if (notification.priority == PRIORITY_MAX && !fresh) {
+            Log.d(TAG, "Alarm arrived ${ageMs / 1000} s late; not ringing insistent")
+        }
+        val insistent = notification.priority == PRIORITY_MAX && fresh &&
                 (repository.getInsistentMaxPriorityEnabled() || subscription.insistent == Repository.INSISTENT_MAX_PRIORITY_ENABLED)
+        val builder = notificationBuilder(title, channelId, subscription, notification, update, insistent)
+
+        maybeCreateNotificationGroup(groupId, subscriptionGroupName(subscription))
+        maybeCreateNotificationChannel(groupId, notification.priority)
+        maybePlayInsistentSound(groupId, insistent)
+
+        // DSH fork: the lock screen shows the same content and the same stop/ack buttons. HyperOS only offers
+        // "show but hide content" or "hide" per app; a public version built the same way keeps both visible.
+        builder.setPublicVersion(notificationBuilder(title, channelId, subscription, notification, update, insistent).build())
+
+        notificationManager.notify(notification.notificationId, builder.build())
+    }
+
+    /**
+     * DSH fork: one function builds the notification, so the public (lock screen) version carries the same
+     * title, text, category and stop/ack buttons as the private one.
+     */
+    private fun notificationBuilder(
+        title: String,
+        channelId: String,
+        subscription: Subscription,
+        notification: Notification,
+        update: Boolean,
+        insistent: Boolean
+    ): NotificationCompat.Builder {
         val builder = NotificationCompat.Builder(context, channelId)
             .setSmallIcon(R.drawable.ic_notification)
             .setColor(Colors.notificationIcon(context))
@@ -98,6 +129,8 @@ class NotificationService(val context: Context) {
             .setShowWhen(true)
             .setOnlyAlertOnce(true) // Do not vibrate or play sound if already showing (updates!)
             .setAutoCancel(true) // Cancel when notification is clicked
+            // DSH fork: show title, text and the stop/ack buttons on the lock screen without unlocking.
+            .setVisibility(NotificationCompat.VISIBILITY_PUBLIC)
         setStyleAndText(builder, subscription, notification) // Preview picture or big text style
         val contentIntent = setClickAction(builder, subscription, notification)
         maybeSetFullScreenIntent(builder, contentIntent, insistent)
@@ -110,12 +143,7 @@ class NotificationService(val context: Context) {
         maybeAddCancelAction(builder, notification)
         maybeAddUserActions(builder, notification)
         maybeAddStopAlarmAction(builder, notification, insistent)
-
-        maybeCreateNotificationGroup(groupId, subscriptionGroupName(subscription))
-        maybeCreateNotificationChannel(groupId, notification.priority)
-        maybePlayInsistentSound(groupId, insistent)
-
-        notificationManager.notify(notification.notificationId, builder.build())
+        return builder
     }
 
     private fun maybeAddStopAlarmAction(builder: NotificationCompat.Builder, notification: Notification, insistent: Boolean) {
@@ -218,17 +246,10 @@ class NotificationService(val context: Context) {
         return context.getString(R.string.notification_popup_file, message, attachmentInfos)
     }
 
+    // DSH fork: tapping a notification always opens the app, never a link. The app view is
+    // where an alarm is silenced; a browser is not.
     private fun setClickAction(builder: NotificationCompat.Builder, subscription: Subscription, notification: Notification): PendingIntent? {
-        val contentIntent = if (notification.click == "") {
-            detailActivityIntent(subscription)
-        } else {
-            try {
-                val uri = notification.click.toUri()
-                PendingIntent.getActivity(context, Random().nextInt(), Intent(Intent.ACTION_VIEW, uri), PendingIntent.FLAG_IMMUTABLE)
-            } catch (_: Exception) {
-                detailActivityIntent(subscription)
-            }
-        }
+        val contentIntent = detailActivityIntent(subscription)
         builder.setContentIntent(contentIntent)
         return contentIntent
     }
@@ -499,14 +520,24 @@ class NotificationService(val context: Context) {
         if (!insistent) {
             return
         }
+        // DSH fork: two deliveries can land at once; one player, one at a time.
+        synchronized(insistentLock) { playInsistentSound(groupId) }
+    }
+
+    private fun playInsistentSound(groupId: String) {
         try {
             val mediaPlayer = repository.mediaPlayer
             val audioManager = context.getSystemService(Context.AUDIO_SERVICE) as AudioManager
-            if (audioManager.getStreamVolume(AudioManager.STREAM_ALARM) != 0) {
-                Log.d(TAG, "Media player: Playing insistent alarm on alarm channel")
+            // DSH fork: the stream is a setting. Notification stream obeys silent/vibrate mode and the notification
+            // volume; the alarm stream rings regardless of the ringer mode and follows the alarm volume.
+            val onAlarmStream = repository.getInsistentAudioStream() == Repository.INSISTENT_STREAM_ALARM
+            val stream = if (onAlarmStream) AudioManager.STREAM_ALARM else AudioManager.STREAM_NOTIFICATION
+            val usage = if (onAlarmStream) AudioAttributes.USAGE_ALARM else AudioAttributes.USAGE_NOTIFICATION
+            if (audioManager.getStreamVolume(stream) != 0) {
+                Log.d(TAG, "Media player: Playing insistent alarm on ${if (onAlarmStream) "alarm" else "notification"} stream")
                 mediaPlayer.reset()
                 mediaPlayer.setDataSource(context, getInsistentSound(groupId))
-                mediaPlayer.setAudioAttributes(AudioAttributes.Builder().setUsage(AudioAttributes.USAGE_ALARM).build())
+                mediaPlayer.setAudioAttributes(AudioAttributes.Builder().setUsage(usage).build())
                 mediaPlayer.isLooping = true
                 mediaPlayer.prepare()
                 mediaPlayer.start()
@@ -516,7 +547,7 @@ class NotificationService(val context: Context) {
                 insistentStopRunnable = stop
                 Handler(Looper.getMainLooper()).postDelayed(stop, INSISTENT_MAX_DURATION_MS)
             } else {
-                Log.d(TAG, "Media player: Alarm volume is 0; not playing insistent alarm")
+                Log.d(TAG, "Media player: ${if (onAlarmStream) "Alarm" else "Notification"} volume is 0; not playing insistent alarm")
             }
         } catch (e: Exception) {
             Log.w(TAG, "Media player: Failed to play insistent alarm", e)
@@ -601,6 +632,8 @@ class NotificationService(val context: Context) {
         const val BROADCAST_EXTRA_CLEAR = "clear" // DSH fork: the action clears the notification, so the alarm stops right away
         const val BROADCAST_EXTRA_ANDROID_ID = "androidId" // DSH fork: Android notification id, for cancelling from a receiver
         const val INSISTENT_MAX_DURATION_MS = 60_000L // DSH fork: one ring never loops longer than this
+        const val LATE_ALARM_MAX_AGE_MS = 5 * 60_000L // DSH fork: older than this is a missed alarm, shown but not rung
+        private val insistentLock = Any()
 
         const val BROADCAST_TYPE_DOWNLOAD_START = "io.heckel.ntfy.DOWNLOAD_ACTION_START"
         const val BROADCAST_TYPE_DOWNLOAD_CANCEL = "io.heckel.ntfy.DOWNLOAD_ACTION_CANCEL"

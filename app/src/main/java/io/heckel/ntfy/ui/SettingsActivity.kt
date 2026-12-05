@@ -257,6 +257,22 @@ class SettingsActivity : AppCompatActivity(), PreferenceFragmentCompat.OnPrefere
                 }
             }
 
+            // DSH fork: which audio stream the looping alarm uses
+            val insistentStreamPrefId = context?.getString(R.string.settings_notifications_insistent_stream_key) ?: return
+            val insistentStream: ListPreference? = findPreference(insistentStreamPrefId)
+            insistentStream?.value = repository.getInsistentAudioStream()
+            insistentStream?.preferenceDataStore = object : PreferenceDataStore() {
+                override fun putString(key: String?, value: String?) {
+                    val stream = value ?: repository.getInsistentAudioStream()
+                    if (stream == Repository.INSISTENT_STREAM_ALARM || stream == Repository.INSISTENT_STREAM_NOTIFICATION) {
+                        repository.setInsistentAudioStream(stream)
+                    }
+                }
+                override fun getString(key: String?, defValue: String?): String {
+                    return repository.getInsistentAudioStream()
+                }
+            }
+
             // Channel settings
             val channelPrefsPrefId = context?.getString(R.string.settings_notifications_channel_prefs_key) ?: return
             val channelPrefs: Preference? = findPreference(channelPrefsPrefId)

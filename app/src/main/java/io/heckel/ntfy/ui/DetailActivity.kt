@@ -932,24 +932,11 @@ class DetailActivity : AppCompatActivity(), NotificationFragment.NotificationSet
         dialog.show()
     }
 
+    // DSH fork: tapping a message does nothing. Links are never opened from inside the app
+    // (the ⋮ menu still offers "copy link" / "copy contents"); long-press enters selection mode.
     private fun onNotificationClick(notification: Notification) {
         if (actionMode != null) {
             handleActionModeClick(notification)
-        } else if (notification.click != "") {
-            try {
-                startActivity(Intent(ACTION_VIEW, notification.click.toUri()))
-            } catch (e: Exception) {
-                Log.w(TAG, "Cannot open click URL", e)
-                runOnUiThread {
-                    Toast
-                        .makeText(this@DetailActivity, getString(R.string.detail_item_cannot_open_url, e.message), Toast.LENGTH_LONG)
-                        .show()
-                }
-            }
-        } else {
-            runOnUiThread {
-                copyToClipboard(this, "notification", decodeMessage(notification))
-            }
         }
     }
 

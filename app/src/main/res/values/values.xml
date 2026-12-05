@@ -4,7 +4,7 @@
          The translatable="false" attribute is just an additional safety. -->
 
     <!-- Main app constants -->
-    <string name="app_name" translatable="false">DSH 闹钟</string>
+    <string name="app_name" translatable="false">DSH 通知</string>
     <string name="app_base_url" translatable="false">https://ntfy.sh</string> <!-- If changed, you must also change google-services.json! -->
 
     <!-- Main activity -->
@@ -35,6 +35,7 @@
     <string name="settings_advanced_export_logs_key" translatable="false">ExportLogs</string>
     <string name="settings_advanced_clear_logs_key" translatable="false">ClearLogs</string>
     <string name="settings_advanced_connection_protocol_key" translatable="false">ConnectionProtocol</string>
+    <string name="settings_notifications_insistent_stream_key" translatable="false">InsistentAudioStream</string>
     <string name="settings_advanced_exact_alarms_key" translatable="false">ExactAlarms</string>
     <string name="settings_about_version_key" translatable="false">Version</string>
 
@@ -191,6 +192,14 @@
     <string-array name="settings_advanced_connection_protocol_values">
         <item>jsonhttp</item>
         <item>ws</item>
+    </string-array>
+    <string-array name="settings_notifications_insistent_stream_entries">
+        <item>@string/settings_notifications_insistent_stream_entry_notification</item>
+        <item>@string/settings_notifications_insistent_stream_entry_alarm</item>
+    </string-array>
+    <string-array name="settings_notifications_insistent_stream_values">
+        <item>notification</item>
+        <item>alarm</item>
     </string-array>
     <string-array name="settings_advanced_export_logs_entries">
         <item>@string/settings_advanced_export_logs_entry_copy_original</item>
