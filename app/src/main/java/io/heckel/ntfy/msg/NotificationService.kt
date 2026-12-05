@@ -10,8 +10,11 @@ import android.media.AudioManager
 import android.media.RingtoneManager
 import android.net.Uri
 import android.os.Bundle
+import android.os.Handler
+import android.os.Looper
 import android.widget.Toast
 import androidx.core.app.NotificationCompat
+import androidx.core.app.NotificationManagerCompat
 import io.heckel.ntfy.R
 import io.heckel.ntfy.db.*
 import io.heckel.ntfy.db.Notification
@@ -106,12 +109,24 @@ class NotificationService(val context: Context) {
         maybeAddDownloadAction(builder, notification)
         maybeAddCancelAction(builder, notification)
         maybeAddUserActions(builder, notification)
+        maybeAddStopAlarmAction(builder, notification, insistent)
 
         maybeCreateNotificationGroup(groupId, subscriptionGroupName(subscription))
         maybeCreateNotificationChannel(groupId, notification.priority)
         maybePlayInsistentSound(groupId, insistent)
 
         notificationManager.notify(notification.notificationId, builder.build())
+    }
+
+    private fun maybeAddStopAlarmAction(builder: NotificationCompat.Builder, notification: Notification, insistent: Boolean) {
+        if (!insistent) {
+            return
+        }
+        val intent = Intent(context, StopAlarmBroadcastReceiver::class.java).apply {
+            putExtra(BROADCAST_EXTRA_ANDROID_ID, notification.notificationId)
+        }
+        val pendingIntent = PendingIntent.getBroadcast(context, Random().nextInt(), intent, PendingIntent.FLAG_IMMUTABLE)
+        builder.addAction(NotificationCompat.Action.Builder(0, context.getString(R.string.notification_action_stop_alarm), pendingIntent).build())
     }
 
     private fun maybeSetDeleteIntent(builder: NotificationCompat.Builder, notification: Notification, insistent: Boolean) {
@@ -335,6 +350,8 @@ class NotificationService(val context: Context) {
             putExtra(BROADCAST_EXTRA_TYPE, BROADCAST_TYPE_USER_ACTION)
             putExtra(BROADCAST_EXTRA_NOTIFICATION_ID, notification.id)
             putExtra(BROADCAST_EXTRA_ACTION_ID, action.id)
+            putExtra(BROADCAST_EXTRA_CLEAR, action.clear == true)
+            putExtra(BROADCAST_EXTRA_ANDROID_ID, notification.notificationId)
         }
         val pendingIntent = PendingIntent.getBroadcast(context, Random().nextInt(), intent, PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE)
         val label = formatActionLabel(action)
@@ -357,6 +374,13 @@ class NotificationService(val context: Context) {
                 BROADCAST_TYPE_DOWNLOAD_CANCEL -> DownloadManager.cancel(context, notificationId)
                 BROADCAST_TYPE_USER_ACTION -> {
                     val actionId = intent.getStringExtra(BROADCAST_EXTRA_ACTION_ID) ?: return
+                    // DSH fork: an action button is a reaction to a ringing alarm. Stop the sound now, and clear the
+                    // notification now when the action says so; the HTTP request still runs in the worker afterwards.
+                    stopInsistentSound(context)
+                    val androidId = intent.getIntExtra(BROADCAST_EXTRA_ANDROID_ID, 0)
+                    if (intent.getBooleanExtra(BROADCAST_EXTRA_CLEAR, false) && androidId != 0) {
+                        NotificationManagerCompat.from(context).cancel(androidId)
+                    }
                     UserActionManager.enqueue(context, notificationId, actionId)
                 }
             }
@@ -367,11 +391,25 @@ class NotificationService(val context: Context) {
      * Receives a broadcast when a notification is swiped away. This is currently
      * only called for notifications with an insistent sound.
      */
+    /**
+     * DSH fork: the local "stop alarm" button. Works without the network: stops the sound and
+     * clears the notification, whose delete intent then acknowledges to DSH.
+     */
+    class StopAlarmBroadcastReceiver : BroadcastReceiver() {
+        override fun onReceive(context: Context, intent: Intent) {
+            Log.d(TAG, "Media player: Stop alarm button")
+            stopInsistentSound(context)
+            val androidId = intent.getIntExtra(BROADCAST_EXTRA_ANDROID_ID, 0)
+            if (androidId != 0) {
+                NotificationManagerCompat.from(context).cancel(androidId)
+            }
+        }
+    }
+
     class DeleteBroadcastReceiver : BroadcastReceiver() {
         override fun onReceive(context: Context, intent: Intent) {
             Log.d(TAG, "Media player: Stopping insistent ring")
-            val mediaPlayer = Repository.getInstance(context).mediaPlayer
-            mediaPlayer.stop()
+            stopInsistentSound(context)
             // DSH fork: dismissing the alarm acknowledges it on the host (stops repeats there too).
             val notificationId = intent.getStringExtra(BROADCAST_EXTRA_NOTIFICATION_ID)
             val actionId = intent.getStringExtra(BROADCAST_EXTRA_ACTION_ID)
@@ -471,6 +509,11 @@ class NotificationService(val context: Context) {
                 mediaPlayer.isLooping = true
                 mediaPlayer.prepare()
                 mediaPlayer.start()
+                // DSH fork: never loop forever. One notification rings at most INSISTENT_MAX_DURATION_MS; DSH repeats re-ring.
+                insistentStopRunnable?.let { Handler(Looper.getMainLooper()).removeCallbacks(it) }
+                val stop = Runnable { try { if (mediaPlayer.isPlaying) mediaPlayer.stop() } catch (_: Exception) {} }
+                insistentStopRunnable = stop
+                Handler(Looper.getMainLooper()).postDelayed(stop, INSISTENT_MAX_DURATION_MS)
             } else {
                 Log.d(TAG, "Media player: Alarm volume is 0; not playing insistent alarm")
             }
@@ -554,10 +597,26 @@ class NotificationService(val context: Context) {
         const val BROADCAST_EXTRA_TYPE = "type"
         const val BROADCAST_EXTRA_NOTIFICATION_ID = "notificationId"
         const val BROADCAST_EXTRA_ACTION_ID = "actionId"
+        const val BROADCAST_EXTRA_CLEAR = "clear" // DSH fork: the action clears the notification, so the alarm stops right away
+        const val BROADCAST_EXTRA_ANDROID_ID = "androidId" // DSH fork: Android notification id, for cancelling from a receiver
+        const val INSISTENT_MAX_DURATION_MS = 60_000L // DSH fork: one ring never loops longer than this
 
         const val BROADCAST_TYPE_DOWNLOAD_START = "io.heckel.ntfy.DOWNLOAD_ACTION_START"
         const val BROADCAST_TYPE_DOWNLOAD_CANCEL = "io.heckel.ntfy.DOWNLOAD_ACTION_CANCEL"
         const val BROADCAST_TYPE_USER_ACTION = "io.heckel.ntfy.USER_ACTION_RUN"
+
+        // DSH fork: the single place that silences the looping alarm; safe when nothing is playing.
+        @Volatile private var insistentStopRunnable: Runnable? = null
+
+        fun stopInsistentSound(context: Context) {
+            insistentStopRunnable?.let { Handler(Looper.getMainLooper()).removeCallbacks(it) }
+            insistentStopRunnable = null
+            try {
+                Repository.getInstance(context).mediaPlayer.stop()
+            } catch (_: Exception) {
+                // Not playing
+            }
+        }
 
         private const val TAG = "NtfyNotifService"
 

@@ -175,6 +175,13 @@
                 android:exported="false">
         </receiver>
 
+        <!-- DSH fork: the local "stop alarm" button on insistent notifications -->
+        <receiver
+                android:name=".msg.NotificationService$StopAlarmBroadcastReceiver"
+                android:enabled="true"
+                android:exported="false">
+        </receiver>
+
         <!-- Broadcast receiver for when the notification is swiped away (currently only to cancel the insistent sound) -->
         <receiver
                 android:name=".msg.NotificationService$DeleteBroadcastReceiver"

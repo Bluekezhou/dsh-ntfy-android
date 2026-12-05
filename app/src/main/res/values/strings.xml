@@ -30,6 +30,7 @@
     <string name="channel_notifications_group_default_name">Default</string>
     <string name="channel_subscriber_service_name">Background service</string>
     <string name="channel_connection_alert_name">Connection alerts</string>
+    <string name="notification_action_stop_alarm">Stop alarm</string>
     <string name="channel_subscriber_notification_title">Listening for incoming notifications</string>
     <string name="channel_subscriber_notification_no_network_title">Waiting for network</string>
     <string name="channel_subscriber_notification_no_network_text">Notifications will resume when Wi-Fi or mobile data is available</string>
